@@ -1,0 +1,27 @@
+# Données et IA
+pandas
+numpy
+scipy
+scikit-learn
+xgboost
+joblib
+pyarrow
+kagglehub
+
+# Graphiques
+matplotlib
+seaborn
+
+# Tests
+pytest==8.3.5
+
+# Notebooks dans VS Code (optionnel)
+ipykernel
+
+# Plateforme web (backend)
+fastapi
+uvicorn[standard]
+python-multipart
+PyJWT
+python-dotenv
+httpx

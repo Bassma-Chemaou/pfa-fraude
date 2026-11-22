@@ -1,0 +1,29 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets (clé Gemini, clé JWT) : ne JAMAIS publier
+.env
+
+# Données et résultats (trop lourds pour GitHub, limite de 100 Mo par fichier)
+data/*
+!data/.gitkeep
+resultats/*
+!resultats/.gitkeep
+resultats.zip
+*.zip
+*.parquet
+*.db
+
+# Vidéo de démonstration (trop lourde : la mettre sur Google Drive ou YouTube)
+*.mp4
+
+# Documents personnels et notes
+Cahier d charges PFA banque.pdf
+cmd.txt
+
+# Frontend
+node_modules/
+dist/
