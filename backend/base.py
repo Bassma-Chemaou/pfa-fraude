@@ -15,13 +15,13 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     nom_utilisateur  TEXT NOT NULL UNIQUE,
     nom_complet      TEXT NOT NULL,
-    role             TEXT NOT NULL CHECK (role IN ('Administrateur', 'Analyste')),
+    role             TEXT NOT NULL CHECK (role IN ('Administrateur', 'Analyste', 'Expert technique', 'Client')),
     mot_de_passe     TEXT NOT NULL,               -- haché, jamais en clair
     actif            INTEGER NOT NULL DEFAULT 1,
     cree_le          TEXT NOT NULL
 );
 
--- Comptes bancaires et coordonnées FICTIVES du client (notifications de test, §8.6)
+-- Comptes bancaires et nom FICTIF du client
 CREATE TABLE IF NOT EXISTS comptes (
     id_compte        TEXT PRIMARY KEY,
     nom_client       TEXT,
@@ -110,13 +110,13 @@ CREATE TABLE IF NOT EXISTS historique_alertes (
     date             TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS notifications (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    id_alerte        INTEGER NOT NULL REFERENCES alertes(id),
-    canal            TEXT NOT NULL,               -- 'Courriel' ou 'SMS' (simulés)
-    destinataire     TEXT NOT NULL,
-    message          TEXT NOT NULL,
-    statut_envoi     TEXT NOT NULL,
+-- Réponse du client (Espace client) sur une opération de son compte signalée par une alerte.
+-- La réponse INFORME l'analyste : elle ne change jamais le statut de l'alerte toute seule.
+CREATE TABLE IF NOT EXISTS reponses_client (
+    id_alerte        INTEGER PRIMARY KEY REFERENCES alertes(id),   -- une seule réponse par alerte
+    id_compte        TEXT NOT NULL,
+    reponse          TEXT NOT NULL CHECK (reponse IN ('Reconnue', 'Contestée')),
+    commentaire      TEXT,
     date             TEXT NOT NULL
 );
 
@@ -155,6 +155,14 @@ CREATE TABLE IF NOT EXISTS destinataires_partage (
     PRIMARY KEY (id_partage, destinataire)
 );
 
+-- Version en ligne : scores du vrai modèle calculés à l'avance (backend/exporter_demo.py)
+CREATE TABLE IF NOT EXISTS predictions_precalculees (
+    id_transaction   INTEGER PRIMARY KEY,
+    score            REAL NOT NULL,
+    motifs           TEXT,                        -- JSON : motifs SHAP (si score assez élevé)
+    version          TEXT
+);
+
 -- Paramètres configurables par l'administrateur
 CREATE TABLE IF NOT EXISTS parametres (
     cle              TEXT PRIMARY KEY,
@@ -166,7 +174,6 @@ CREATE TABLE IF NOT EXISTS parametres (
 PARAMETRES_DEFAUT = {
     "seuil_alerte": ("0.2793", "Score à partir duquel une transaction est suspecte (niveau modéré)"),
     "seuil_eleve": ("0.9950", "Score à partir duquel le risque est élevé"),
-    "niveau_notification_client": ("Élevé", "Niveau d'alerte à partir duquel le client est notifié"),
     "vitesse_simulation": ("0.5", "Nombre d'heures (steps) simulées par seconde lors du rejeu"),
 }
 

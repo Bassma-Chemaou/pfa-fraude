@@ -57,6 +57,9 @@ et le placer dans `data/`.
 | 9. Vérifier la clé de l'assistant | `python -m backend.assistant --modeles` |
 | 9. Poser une question en ligne de commande | `python -m backend.assistant "Pourquoi l'alerte 10925 est-elle suspecte ?"` |
 
-Comptes de démonstration : `admin` / `Admin2026!` (Administrateur) et `analyste` / `Analyste2026!` (Analyste).
+Comptes de démonstration : `admin` / `Admin2026!` (Administrateur), `analyste` / `Analyste2026!` (Analyste),
+`expert` / `Expert2026!` (Expert technique : page Modèle IA) et quelques clients, qui se connectent avec leur
+numéro de compte PaySim et le mot de passe `Client2026!` (la liste s'affiche au lancement de `python -m backend.migrer_v2`).
+Mise en ligne : voir `DEPLOIEMENT.md`.
 
 Toutes les commandes se lancent depuis la racine du projet, avec l'environnement activé.

@@ -26,7 +26,7 @@ export default function Alertes() {
             <option value="">Tous</option>{NIVEAUX.slice(0, 2).map((n) => <option key={n}>{n}</option>)}</select></label>
           <label>Statut<select value={filtres.statut} onChange={changer("statut")}>
             <option value="">Tous</option>{STATUTS.map((s) => <option key={s}>{s}</option>)}</select></label>
-          <label>Compte<input value={filtres.compte} onChange={changer("compte")} placeholder="ex. C1079679103" /></label>
+          <label>Compte<input value={filtres.compte} onChange={changer("compte")} /></label>
           <label>Du<input type="date" value={filtres.date_debut} onChange={changer("date_debut")} /></label>
           <label>Au<input type="date" value={filtres.date_fin} onChange={changer("date_fin")} /></label>
         </div>

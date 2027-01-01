@@ -1,11 +1,14 @@
 // Administration.jsx – Espace Administrateur (cahier des charges §5.1) : simulation, utilisateurs,
-// paramètres, import CSV, journal d'activité, évaluation du modèle.
-import { useState } from "react";
+// paramètres de la simulation, import CSV, journal d'activité.
+// Version 2 : l'évaluation du modèle et les seuils de risque sont passés à l'Expert technique (page Modèle IA).
+import { useEffect, useState } from "react";
 import { api, date, nb } from "../api";
 import { useApp } from "../App";
 import { Badge, Carte, Chargement, Erreur, Panneau, useDonnees } from "../composants/Elements";
+import { Lecture } from "../composants/Graphiques";
 
-const ONGLETS = ["Simulation", "Utilisateurs", "Paramètres", "Import CSV", "Journal", "Évaluation"];
+const ONGLETS = ["Simulation", "Utilisateurs", "Paramètres", "Import CSV", "Journal"];
+const ROLES = ["Analyste", "Expert technique", "Administrateur", "Client"];
 
 export default function Administration() {
   const [onglet, setOnglet] = useState(ONGLETS[0]);
@@ -18,50 +21,112 @@ export default function Administration() {
       {onglet === "Paramètres" && <Parametres />}
       {onglet === "Import CSV" && <ImportCsv />}
       {onglet === "Journal" && <Journal />}
-      {onglet === "Évaluation" && <Evaluation />}
     </div>
   );
 }
 
+// Onglet Simulation : rejoue les transactions PaySim de la période de test, heure par heure,
+// comme si elles arrivaient en direct du système de paiement de la banque.
+const VITESSES = [{ libelle: "Lente", valeur: 0.5, aide: "1 heure simulée toutes les 2 s" },
+                  { libelle: "Normale", valeur: 2, aide: "2 heures simulées par seconde" },
+                  { libelle: "Rapide", valeur: 10, aide: "10 heures simulées par seconde" }];
+
 function Simulation() {
-  const { notifier } = useApp();
+  const { notifier, horloge } = useApp();
   const etat = useDonnees(() => api("/api/simulation/etat"), []);
-  const [jusqua, setJusqua] = useState(null);
+  const [heures, setHeures] = useState(24);
   const [occupe, setOccupe] = useState(null);
+  useEffect(() => { if (horloge) etat.recharger(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [horloge?.step]);
+  const e = etat.donnees;
+
   const lancer = async (action, libelle) => {
-    if (action === "reinitialiser" && !window.confirm("Effacer toutes les analyses, alertes, notifications et partages ?")) return;
+    if (action === "reinitialiser" && !window.confirm("Tout recommencer ? Les analyses, les alertes, les décisions des analystes, " +
+        "les réponses des clients et les partages seront effacés. Les transactions et les comptes sont conservés.")) return;
     setOccupe(libelle);
     try {
-      const chemin = action === "preanalyser" ? `/api/simulation/preanalyser?jusqu_au_step=${jusqua ?? etat.donnees.prochain_step + 23}` : `/api/simulation/${action}`;
+      const chemin = action === "preanalyser"
+        ? `/api/simulation/preanalyser?jusqu_au_step=${e.prochain_step + Math.max(1, heures) - 1}` : `/api/simulation/${action}`;
       const r = await api(chemin, { methode: "POST" });
-      notifier(action === "preanalyser" ? `Pré-analyse : ${nb(r.transactions_analysees)} transactions, ${nb(r.alertes_creees)} alertes` : `${libelle} : effectué`, "succes");
+      notifier(action === "preanalyser" ? `${nb(heures)} heure(s) analysée(s) : ${nb(r.transactions_analysees)} transactions, ${nb(r.alertes_creees)} alertes créées`
+                                        : `${libelle} : effectué`, "succes");
       etat.recharger();
-    } catch (e) { notifier(e.message, "danger"); } finally { setOccupe(null); }
+    } catch (err) { notifier(err.message, "danger"); } finally { setOccupe(null); }
   };
-  const e = etat.donnees;
+  const changerVitesse = async (v) => {
+    try { await api("/api/parametres/vitesse_simulation", { methode: "PUT", corps: { valeur: String(v) } }); etat.recharger(); }
+    catch (err) { notifier(err.message, "danger"); }
+  };
+
+  if (!e) return etat.erreur ? <Erreur message={etat.erreur} /> : <Chargement />;
+  const totalHeures = e.dernier_step - e.premier_step + 1;
+  const faites = e.prochain_step === null ? totalHeures : e.prochain_step - e.premier_step;
+  const pct = Math.round((faites / totalHeures) * 100);
+  const termine = e.prochain_step === null;
+  const restantes = totalHeures - faites;
+
   return (
-    <Panneau titre="Flux de transactions simulé">
-      {!e ? <Chargement /> : (
-        <>
-          <div className="grille-kpi">
-            <Carte titre="État" valeur={e.en_cours ? "En cours" : "À l'arrêt"} couleur={e.en_cours ? "vert" : ""} />
-            <Carte titre="Prochaine heure" valeur={e.prochain_step ?? "terminé"} sousTitre={date(e.date_heure_simulee)} />
-            <Carte titre="Dernière heure" valeur={e.dernier_step} />
-            <Carte titre="Transactions à analyser" valeur={nb(e.transactions_restantes)} />
+    <div className="colonne">
+      <div className="note or">
+        <strong>À quoi sert la simulation ? </strong>Les données PaySim sont des transactions passées : aucune banque ne nous les envoie
+        en direct. La simulation les <strong>rejoue heure par heure</strong>, comme si elles arrivaient du système de paiement.
+        À chaque heure, le modèle d'IA analyse les nouvelles transactions, crée les alertes et les envoie aussitôt aux analystes
+        (et au client concerné). C'est ce qui fait vivre le « temps réel » de la plateforme.
+      </div>
+
+      <Panneau titre="Où en est la simulation ?" sousTitre={`Période rejouée : du ${date(e.date_debut)} au ${date(e.date_fin)} (${nb(totalHeures)} heures, ≈ ${Math.round(totalHeures / 24)} jours)`}>
+        <div className="progression-simulation">
+          <div className="progression-entete">
+            <span className={`etat-direct ${e.en_cours ? "actif" : ""}`}><span className="point" />
+              {e.en_cours ? "En cours : les heures défilent" : termine ? "Terminée" : "À l'arrêt"}</span>
+            <strong className="num">{pct} %</strong>
           </div>
-          <div className="boutons-actions">
-            {e.en_cours ? <button onClick={() => lancer("arreter", "Arrêt")}>⏸ Arrêter</button>
-                        : <button className="principal" onClick={() => lancer("demarrer", "Démarrage")}>▶ Démarrer</button>}
-            <label className="en-ligne">Pré-analyser jusqu'à l'heure (step)
-              <input type="number" value={jusqua ?? (e.prochain_step ? e.prochain_step + 23 : "")} onChange={(ev) => setJusqua(+ev.target.value)} /></label>
-            <button disabled={e.en_cours || !!occupe} onClick={() => lancer("preanalyser", "Pré-analyse")}>Pré-analyser</button>
-            <button className="danger" disabled={e.en_cours || !!occupe} onClick={() => lancer("reinitialiser", "Réinitialisation")}>Réinitialiser les analyses</button>
+          <div className="piste-progression"><i style={{ width: `${pct}%` }} /></div>
+          <div className="progression-legende">
+            <span>{nb(faites)} heure(s) déjà analysée(s)</span>
+            <span>{termine ? "Toutes les heures ont été analysées" : `Prochaine heure : ${date(e.date_heure_simulee)} · ${nb(restantes)} heure(s) restante(s)`}</span>
           </div>
-          {occupe && <Chargement texte={`${occupe} en cours… (peut prendre quelques minutes)`} />}
-          <p className="aide">La vitesse de la simulation se règle dans l'onglet Paramètres (heures simulées par seconde).</p>
-        </>
-      )}
-    </Panneau>
+        </div>
+        <div className="grille-kpi" style={{ marginTop: 14 }}>
+          <Carte titre="Transactions analysées" valeur={nb(e.transactions_total - e.transactions_restantes)} sousTitre={`sur ${nb(e.transactions_total)}`} couleur="sombre" />
+          <Carte titre="Transactions à venir" valeur={nb(e.transactions_restantes)} sousTitre="pas encore arrivées" />
+          <Carte titre="Alertes créées" valeur={nb(e.alertes)} sousTitre="envoyées aux analystes" couleur="rouge" />
+        </div>
+      </Panneau>
+
+      <div className="grille-3">
+        <Panneau titre="1. Rejouer en direct" sousTitre="Pour la démonstration">
+          <p className="petit" style={{ marginTop: 0 }}>Les heures défilent toutes seules ; les alertes apparaissent en temps réel sur
+            le tableau de bord de l'analyste.</p>
+          <label className="petit" style={{ display: "block", marginBottom: 6, fontWeight: 700 }}>Vitesse</label>
+          <div className="segment" style={{ marginBottom: 6 }}>
+            {VITESSES.map((v) => <button key={v.valeur} className={e.vitesse === v.valeur ? "actif" : ""} onClick={() => changerVitesse(v.valeur)}>{v.libelle}</button>)}
+          </div>
+          <p className="petit" style={{ margin: "0 0 12px" }}>{(VITESSES.find((v) => v.valeur === e.vitesse) || { aide: `${e.vitesse} heure(s) simulée(s) par seconde` }).aide}</p>
+          {e.en_cours ? <button onClick={() => lancer("arreter", "Arrêt")}>⏸ Mettre en pause</button>
+                      : <button className="principal" disabled={termine || !!occupe} onClick={() => lancer("demarrer", "Démarrage")}>▶ Démarrer</button>}
+        </Panneau>
+        <Panneau titre="2. Avancer d'un coup" sousTitre="Pour avoir un historique avant de présenter">
+          <p className="petit" style={{ marginTop: 0 }}>Analyse immédiatement plusieurs heures, sans attendre. Utile pour que le tableau
+            de bord et les alertes ne soient pas vides au début de la démonstration.</p>
+          <label className="petit" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontWeight: 700 }}>
+            Analyser les
+            <input type="number" min="1" max={restantes || 1} value={heures} style={{ width: 80 }} onChange={(ev) => setHeures(Math.max(1, +ev.target.value))} />
+            prochaines heures
+          </label>
+          <button disabled={e.en_cours || termine || !!occupe} onClick={() => lancer("preanalyser", "Analyse rapide")}>Analyser maintenant</button>
+          {e.en_cours && <p className="petit">Mettez d'abord la simulation en pause.</p>}
+        </Panneau>
+        <Panneau titre="3. Tout recommencer" sousTitre="Pour rejouer depuis le début">
+          <p className="petit" style={{ marginTop: 0 }}>Efface les analyses, les alertes, les décisions, les réponses des clients et les
+            partages. Les transactions et les comptes sont gardés : la simulation repart de la première heure.</p>
+          <button className="danger" disabled={e.en_cours || !!occupe} onClick={() => lancer("reinitialiser", "Réinitialisation")}>Réinitialiser les analyses</button>
+        </Panneau>
+      </div>
+      {occupe && <Chargement texte={`${occupe} en cours… (peut prendre quelques minutes)`} />}
+      <Lecture>la barre montre la part de la période de test déjà rejouée. Pour une démonstration : « Avancer d'un coup » de
+        24 heures, puis « Démarrer » en vitesse lente, et ouvrir le tableau de bord en analyste dans une autre fenêtre.</Lecture>
+    </div>
   );
 }
 
@@ -89,7 +154,7 @@ function Utilisateurs() {
             <tbody>{liste.donnees.map((u) => (
               <tr key={u.id}><td>{u.nom_utilisateur}</td><td>{u.nom_complet}</td>
                 <td><select value={u.role} disabled={u.nom_utilisateur === utilisateur.nom_utilisateur}
-                            onChange={(e) => modifier(u, { role: e.target.value })}><option>Administrateur</option><option>Analyste</option></select></td>
+                            onChange={(e) => modifier(u, { role: e.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
                 <td><button disabled={u.nom_utilisateur === utilisateur.nom_utilisateur} onClick={() => modifier(u, { actif: !u.actif })}>
                   {u.actif ? "Actif – désactiver" : "Inactif – activer"}</button></td>
                 <td>{date(u.cree_le)}</td></tr>))}</tbody></table>
@@ -97,10 +162,12 @@ function Utilisateurs() {
       </Panneau>
       <Panneau titre="Créer un utilisateur">
         <form className="formulaire" onSubmit={creer}>
-          <label>Nom d'utilisateur<input value={nouvel.nom_utilisateur} onChange={champ("nom_utilisateur")} required /></label>
+          <label>Rôle<select value={nouvel.role} onChange={champ("role")}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></label>
+          <label>{nouvel.role === "Client" ? "Numéro de compte PaySim (ex. C1231006815)" : "Nom d'utilisateur"}
+            <input value={nouvel.nom_utilisateur} onChange={champ("nom_utilisateur")} required /></label>
           <label>Nom complet<input value={nouvel.nom_complet} onChange={champ("nom_complet")} required /></label>
           <label>Mot de passe (8 caractères minimum)<input type="password" value={nouvel.mot_de_passe} onChange={champ("mot_de_passe")} required /></label>
-          <label>Rôle<select value={nouvel.role} onChange={champ("role")}><option>Analyste</option><option>Administrateur</option></select></label>
+          {nouvel.role === "Client" && <p className="aide" style={{ margin: 0 }}>Le client se connecte avec son numéro de compte : il ne verra que les opérations de ce compte.</p>}
           <Erreur message={erreur} />
           <button className="principal">Créer</button>
         </form>
@@ -119,15 +186,16 @@ function Parametres() {
     catch (e) { notifier(e.message, "danger"); }
   };
   return (
-    <Panneau titre="Paramètres de détection et de notification">
+    <Panneau titre="Paramètres" sousTitre="Les seuils de risque sont réglés par l'Expert technique (page Modèle IA)">
       {!params.donnees ? <Chargement /> : (
         <table className="tableau"><thead><tr><th>Paramètre</th><th>Description</th><th>Valeur</th><th /></tr></thead>
           <tbody>{Object.entries(params.donnees).map(([cle, p]) => (
             <tr key={cle}><td><code>{cle}</code></td><td>{p.description}</td>
-              <td>{cle === "niveau_notification_client"
-                ? <select value={valeurs[cle] ?? p.valeur} onChange={(e) => setValeurs({ ...valeurs, [cle]: e.target.value })}><option>Élevé</option><option>Modéré</option></select>
+              <td>{cle.startsWith("seuil")
+                ? <span className="num">{p.valeur}</span>
                 : <input value={valeurs[cle] ?? p.valeur} onChange={(e) => setValeurs({ ...valeurs, [cle]: e.target.value })} />}</td>
-              <td><button disabled={valeurs[cle] === undefined || valeurs[cle] === p.valeur} onClick={() => enregistrer(cle)}>Enregistrer</button></td></tr>
+              <td>{cle.startsWith("seuil") ? <Badge valeur="Expert technique" type="statut" />
+                : <button disabled={valeurs[cle] === undefined || valeurs[cle] === p.valeur} onClick={() => enregistrer(cle)}>Enregistrer</button>}</td></tr>
           ))}</tbody></table>
       )}
     </Panneau>
@@ -180,28 +248,6 @@ function Journal() {
           <tbody>{journal.donnees.map((l) => (
             <tr key={l.id} className={l.action === "Accès refusé" || l.action === "Échec de connexion" ? "ligne-alerte" : ""}>
               <td>{date(l.date)}</td><td>{l.utilisateur}</td><td>{l.action}</td><td className="petit">{l.details}</td></tr>))}</tbody></table>
-      )}
-    </Panneau>
-  );
-}
-
-function Evaluation() {
-  const ev = useDonnees(() => api("/api/statistiques/evaluation"), []);
-  if (!ev.donnees) return ev.erreur ? <Erreur message={ev.erreur} /> : <Chargement />;
-  const e = ev.donnees;
-  return (
-    <Panneau titre="Évaluation du modèle sur les transactions analysées">
-      <p className="aide">Comparaison avec les étiquettes du jeu de données PaySim. Ces étiquettes servent uniquement à évaluer
-        la plateforme ; elles ne sont jamais utilisées pour décider.</p>
-      <div className="grille-kpi">
-        <Carte titre="Fraudes réelles" valeur={nb(e.fraudes_reelles)} />
-        <Carte titre="Fraudes détectées" valeur={nb(e.fraudes_detectees)} sousTitre={`Rappel : ${e.rappel_pct ?? "—"} %`} couleur="vert" />
-        <Carte titre="Fraudes manquées" valeur={nb(e.fraudes_manquees)} couleur="rouge" />
-        <Carte titre="Fausses alertes" valeur={nb(e.fausses_alertes)} sousTitre={`Précision : ${e.precision_pct ?? "—"} %`} couleur="orange" />
-      </div>
-      {Object.keys(e.decisions_des_analystes).length > 0 && (
-        <table className="tableau"><thead><tr><th>Décision de l'analyste / réalité</th><th className="droite">Nombre</th></tr></thead>
-          <tbody>{Object.entries(e.decisions_des_analystes).map(([k, v]) => <tr key={k}><td>{k}</td><td className="droite">{nb(v)}</td></tr>)}</tbody></table>
       )}
     </Panneau>
   );

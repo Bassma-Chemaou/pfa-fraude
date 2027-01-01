@@ -1,11 +1,12 @@
 """
 charger_donnees.py – Crée la base de la plateforme et y charge les données de démonstration.
 
-Cahier des charges : scénario 1 (importation et préparation), §8.6 et §13.2 (coordonnées
-FICTIVES pour les notifications), §12.3 (modèle de données).
+Cahier des charges : scénario 1 (importation et préparation), §13.2 (données clients
+FICTIVES), §12.3 (modèle de données).
 
 Contenu chargé :
-  - deux utilisateurs par défaut (un Administrateur, un Analyste)
+  - les utilisateurs par défaut (Administrateur, Analyste, Expert technique) et quelques
+    clients de démonstration (comptes PaySim, voir backend/migrer_v2.py)
   - toutes les transactions (tous types) de la PÉRIODE DE TEST (steps 377 à 743), jamais vues
     par le modèle pendant l'entraînement ; elles seront « rejouées » en temps réel (étape 8)
   - les comptes de ces transactions, avec des coordonnées client fictives (domaine .test)
@@ -96,6 +97,9 @@ def main():
     print(f"Structures chargées : {len(st):,}")
 
     conn.commit()
+    from backend.migrer_v2 import creer_comptes_demo
+    for nom, mdp, role in creer_comptes_demo(conn):
+        print(f"Compte de démonstration : {role} – {nom} / {mdp}")
     journaliser(conn, "système", "Chargement initial des données",
                 {"transactions": len(lignes), "comptes": len(comptes), "structures": len(st)})
     conn.close()

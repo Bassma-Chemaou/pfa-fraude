@@ -1,6 +1,5 @@
 """
-traitement.py – Analyse des transactions d'une heure (step), création des alertes et
-notification du client.
+traitement.py – Analyse des transactions d'une heure (step) et création des alertes.
 
 Cahier des charges :
   scénario 2  transaction soumise -> résultat de détection
@@ -14,7 +13,8 @@ Cahier des charges :
                   transactions qui font circuler l'argent : cycles, chaînes, redistribution.
   §8.4        alertes sur une transaction ou sur un groupe de transactions
   §8.5        une alerte commence au statut « Nouvelle » ; son historique est conservé
-  §8.6        notification simulée au client, message prudent, coordonnées fictives
+  Espace client : une alerte sur une transaction est visible par le titulaire du compte
+              émetteur, qui peut répondre « c'est moi » ou « ce n'est pas moi » (backend/alertes.py).
 """
 import json
 from collections import defaultdict
@@ -28,14 +28,7 @@ STRUCTURES_ALERTE_GROUPE = ("Transferts circulaires", "Chaîne de transferts", "
 
 def lire_parametres(conn):
     p = {l["cle"]: l["valeur"] for l in conn.execute("SELECT cle, valeur FROM parametres")}
-    return float(p["seuil_alerte"]), float(p["seuil_eleve"]), p["niveau_notification_client"]
-
-
-def message_client(montant, date_heure):
-    """Message prudent : il signale une opération inhabituelle, il n'affirme jamais une fraude."""
-    return (f"Bonjour, une opération inhabituelle de {montant:,.2f} DH a été effectuée depuis votre compte "
-            f"le {date_heure.replace('T', ' à ')}. Si vous êtes à l'origine de cette opération, aucune action "
-            "n'est nécessaire. Sinon, contactez rapidement votre conseiller. Ceci est un message de test.")
+    return float(p["seuil_alerte"]), float(p["seuil_eleve"])
 
 
 def creer_alerte(conn, niveau, motifs, comptes, id_transaction=None, id_structure=None, commentaire=None):
@@ -49,19 +42,6 @@ def creer_alerte(conn, niveau, motifs, comptes, id_transaction=None, id_structur
     return cur.lastrowid
 
 
-def notifier_client(conn, id_alerte, compte, montant, date_heure):
-    client = conn.execute("SELECT email_client FROM comptes WHERE id_compte = ?", (compte,)).fetchone()
-    if client is None:
-        return None
-    conn.execute("INSERT INTO notifications (id_alerte, canal, destinataire, message, statut_envoi, date) "
-                 "VALUES (?, 'Courriel', ?, ?, 'Simulé (non envoyé)', ?)",
-                 (id_alerte, client["email_client"], message_client(montant, date_heure), maintenant()))
-    conn.execute("INSERT INTO historique_alertes (id_alerte, utilisateur, action, commentaire, date) "
-                 "VALUES (?, 'système', 'Notification du client', ?, ?)",
-                 (id_alerte, f"Courriel simulé envoyé à {client['email_client']}", maintenant()))
-    return client["email_client"]
-
-
 def analyser_step(conn, moteur, step):
     """
     Analyse toutes les transactions non encore traitées d'une heure donnée.
@@ -72,7 +52,7 @@ def analyser_step(conn, moteur, step):
     if not lignes:
         return 0, []
     ids = [l["id"] for l in lignes]
-    seuil_alerte, seuil_eleve, niveau_notification = lire_parametres(conn)
+    seuil_alerte, seuil_eleve = lire_parametres(conn)
 
     # variables des transactions importées (s'il y en a) ; jointure sur l'heure plutôt qu'une liste
     # d'identifiants (SQLite limite le nombre de valeurs dans une requête)
@@ -107,13 +87,11 @@ def analyser_step(conn, moteur, step):
         id_alerte = creer_alerte(conn, r["niveau"], motifs, [l["compte_emetteur"], l["compte_destinataire"]],
                                  id_transaction=l["id"],
                                  commentaire=f"Alerte générée automatiquement (indicateur de risque {r['score']:.3f})")
-        notifie = None
-        if RANG_NIVEAU[r["niveau"]] >= RANG_NIVEAU[niveau_notification]:
-            notifie = notifier_client(conn, id_alerte, l["compte_emetteur"], l["montant"], l["date_heure"])
         alertes.append({"id": id_alerte, "id_transaction": l["id"], "niveau": r["niveau"], "score": r["score"],
                         "type": l["type"], "montant": l["montant"], "date_heure": l["date_heure"],
                         "comptes": [l["compte_emetteur"], l["compte_destinataire"]],
-                        "motif_principal": (r["motifs"] or [{}])[0].get("texte"), "client_notifie": notifie})
+                        "motif_principal": (r["motifs"] or [{}])[0].get("texte"),
+                        "compte_client": l["compte_emetteur"]})
 
     # Alertes sur un GROUPE de transactions
     for s in structures:
@@ -131,8 +109,8 @@ def analyser_step(conn, moteur, step):
 
 
 def reinitialiser_analyses(conn):
-    """Efface toutes les analyses (prédictions, alertes, notifications, partages) pour tout rejouer."""
-    for table in ["destinataires_partage", "partages", "notifications", "historique_alertes", "alertes", "predictions"]:
+    """Efface toutes les analyses (prédictions, alertes, réponses des clients, partages) pour tout rejouer."""
+    for table in ["destinataires_partage", "partages", "reponses_client", "historique_alertes", "alertes", "predictions"]:
         conn.execute(f"DELETE FROM {table}")
     conn.execute("UPDATE transactions SET traitee = 0")
     conn.commit()

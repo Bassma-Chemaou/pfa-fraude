@@ -7,6 +7,10 @@ Cahier des charges :
         changer le statut, ajouter un commentaire, consulter l'historique des actions
   Demande de l'encadrante : partager une fraude en temps réel avec des collègues
   (choix des destinataires et du type de fraude, confirmation, accusé de réception)
+  Espace client : le titulaire du compte émetteur voit ses opérations signalées et répond
+  « c'est moi » (Reconnue) ou « ce n'est pas moi » (Contestée). Sa réponse est ajoutée à
+  l'historique et affichée à l'analyste, mais NE CHANGE PAS le statut de l'alerte : un
+  fraudeur qui aurait pris le contrôle du compte pourrait répondre « c'est moi ».
 """
 import json
 
@@ -87,8 +91,8 @@ def detail_alerte(conn, id_alerte):
                 f"SELECT * FROM transactions WHERE id IN ({','.join('?' * len(ids))}) ORDER BY step", ids)]
     a["historique"] = [dict(h) for h in conn.execute(
         "SELECT * FROM historique_alertes WHERE id_alerte = ? ORDER BY id", (id_alerte,))]
-    a["notifications"] = [dict(n) for n in conn.execute(
-        "SELECT * FROM notifications WHERE id_alerte = ? ORDER BY id", (id_alerte,))]
+    r = conn.execute("SELECT * FROM reponses_client WHERE id_alerte = ?", (id_alerte,)).fetchone()
+    a["reponse_client"] = dict(r) if r else None
     a["partages"] = lister_partages_alerte(conn, id_alerte)
     return a
 
@@ -139,10 +143,10 @@ def partager(conn, id_alerte, expediteur, destinataires, type_fraude, message=No
     destinataires = sorted(set(destinataires) - {expediteur})
     if not destinataires:
         raise ErreurMetier("Choisir au moins un collègue destinataire.")
-    actifs = {r[0] for r in conn.execute("SELECT nom_utilisateur FROM utilisateurs WHERE actif = 1")}
+    actifs = {r[0] for r in conn.execute("SELECT nom_utilisateur FROM utilisateurs WHERE actif = 1 AND role = 'Analyste'")}
     inconnus = [d for d in destinataires if d not in actifs]
     if inconnus:
-        raise ErreurMetier(f"Destinataire(s) inconnu(s) ou désactivé(s) : {', '.join(inconnus)}")
+        raise ErreurMetier(f"Destinataire(s) inconnu(s), désactivé(s) ou non analyste(s) : {', '.join(inconnus)}")
     cur = conn.execute("INSERT INTO partages (id_alerte, expediteur, type_fraude, message, date) VALUES (?, ?, ?, ?, ?)",
                        (id_alerte, expediteur, type_fraude, message, maintenant()))
     conn.executemany("INSERT INTO destinataires_partage (id_partage, destinataire) VALUES (?, ?)",
@@ -192,3 +196,44 @@ def accuser_reception(conn, id_partage, utilisateur, statut):
                  (statut, maintenant(), id_partage, utilisateur))
     conn.commit()
     return lire_partage(conn, id_partage)
+
+
+# ---------------------------------------------------------------------------
+# Espace client : opérations signalées du compte et réponse du client
+# ---------------------------------------------------------------------------
+REPONSES_CLIENT = {"Reconnue": "C'est bien moi", "Contestée": "Ce n'est pas moi"}
+
+
+def alertes_du_client(conn, id_compte):
+    """Alertes sur les transactions ÉMISES par ce compte (le client ne voit jamais les autres comptes)."""
+    lignes = conn.execute(
+        """SELECT a.id, a.niveau, a.statut, t.id AS id_transaction, t.date_heure, t.type, t.montant,
+                  t.compte_destinataire, t.solde_avant_emetteur, t.solde_apres_emetteur,
+                  r.reponse, r.commentaire AS commentaire_client, r.date AS date_reponse
+           FROM alertes a JOIN transactions t ON t.id = a.id_transaction
+           LEFT JOIN reponses_client r ON r.id_alerte = a.id
+           WHERE t.compte_emetteur = ? ORDER BY t.step DESC, a.id DESC""", (id_compte,)).fetchall()
+    compte = conn.execute("SELECT id_compte, nom_client FROM comptes WHERE id_compte = ?", (id_compte,)).fetchone()
+    return {"compte": dict(compte) if compte else {"id_compte": id_compte, "nom_client": None},
+            "operations": [dict(l) for l in lignes]}
+
+
+def repondre_client(conn, id_alerte, id_compte, reponse, commentaire=None):
+    if reponse not in REPONSES_CLIENT:
+        raise ErreurMetier("Réponse possible : Reconnue (c'est moi) ou Contestée (ce n'est pas moi).")
+    l = conn.execute("SELECT t.compte_emetteur FROM alertes a JOIN transactions t ON t.id = a.id_transaction "
+                     "WHERE a.id = ?", (id_alerte,)).fetchone()
+    if l is None or l["compte_emetteur"] != id_compte:
+        raise ErreurMetier("Cette opération ne concerne pas votre compte.")
+    if conn.execute("SELECT 1 FROM reponses_client WHERE id_alerte = ?", (id_alerte,)).fetchone():
+        raise ErreurMetier("Vous avez déjà répondu pour cette opération.")
+    date = maintenant()
+    conn.execute("INSERT INTO reponses_client (id_alerte, id_compte, reponse, commentaire, date) VALUES (?, ?, ?, ?, ?)",
+                 (id_alerte, id_compte, reponse, (commentaire or "").strip() or None, date))
+    texte = f"Réponse du client : « {REPONSES_CLIENT[reponse]} »" + (f" – {commentaire.strip()}" if (commentaire or "").strip() else "")
+    conn.execute("INSERT INTO historique_alertes (id_alerte, utilisateur, action, commentaire, date) "
+                 "VALUES (?, ?, 'Réponse du client', ?, ?)", (id_alerte, id_compte, texte, date))
+    conn.commit()
+    journaliser(conn, id_compte, "Réponse du client", {"alerte": id_alerte, "reponse": reponse})
+    return {"id_alerte": id_alerte, "id_compte": id_compte, "reponse": reponse,
+            "libelle": REPONSES_CLIENT[reponse], "date": date}

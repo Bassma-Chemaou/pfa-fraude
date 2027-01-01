@@ -74,5 +74,5 @@ def test_admin_cree_un_utilisateur(client):
 
 def test_erreur_metier_renvoie_400(client):
     h = jeton(client, "admin", "Admin2026!")
-    r = client.put("/api/parametres/seuil_alerte", headers=h, json={"valeur": "5"})
+    r = client.put("/api/parametres/vitesse_simulation", headers=h, json={"valeur": "rapide"})
     assert r.status_code == 400

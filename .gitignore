@@ -10,12 +10,15 @@ __pycache__/
 # Données et résultats (trop lourds pour GitHub, limite de 100 Mo par fichier)
 data/*
 !data/.gitkeep
+!data/demo.db
 resultats/*
 !resultats/.gitkeep
 resultats.zip
 *.zip
 *.parquet
 *.db
+# ... sauf la petite base de démonstration de la version en ligne (backend/exporter_demo.py)
+!data/demo.db
 
 # Vidéo de démonstration (trop lourde : la mettre sur Google Drive ou YouTube)
 *.mp4

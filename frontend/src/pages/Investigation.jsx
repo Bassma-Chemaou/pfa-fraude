@@ -1,15 +1,18 @@
 // Investigation.jsx – Page d'investigation d'une alerte (cœur de la plateforme).
 // Score, motifs, détails de la transaction, chronologie, réseau, historique, actions, partage.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, date, montant, nb, TRANSITIONS } from "../api";
 import { aller, useApp } from "../App";
 import { Badge, Chargement, Erreur, Fenetre, Jauge, Panneau, useDonnees, Vide } from "../composants/Elements";
-import { BarresPourcentage } from "../composants/Graphiques";
+import { BarresPourcentage, Lecture } from "../composants/Graphiques";
 import GrapheReseau from "../composants/GrapheReseau";
 
 export default function Investigation({ id }) {
-  const { notifier } = useApp();
+  const { notifier, reponsesClients, enqueteur } = useApp();   // seul l'analyste décide ; l'administrateur consulte
   const alerte = useDonnees(() => api(`/api/alertes/${id}`), [id]);
+  useEffect(() => { if (reponsesClients) alerte.recharger();     // un client vient de répondre
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reponsesClients]);
   const a = alerte.donnees;
   const t = a?.transaction;
   const [centre, setCentre] = useState(null);
@@ -30,7 +33,7 @@ export default function Investigation({ id }) {
         <h1>⚠ Alerte de fraude #{a.id} <span className={`badge ${{ "Élevé": "rouge", "Modéré": "orange" }[a.niveau] || ""}`}>Risque {a.niveau.toLowerCase()}</span></h1>
         <div className="simulation"><Badge valeur={a.statut} type="statut" />
           {a.assignee && <span>Suivie par {a.assignee}</span>}
-          <button onClick={() => setPartage(true)}>✉ Partager</button></div>
+          {enqueteur ? <button onClick={() => setPartage(true)}>✉ Partager</button> : <span className="badge gris">Consultation seule</span>}</div>
       </div>
       <p className="sous-titre">Créée le {date(a.date_creation)} · Modèle : {a.prediction?.version_modele || "Structure du graphe"}
         {a.structure && <> · Structure : {a.structure.type}</>}</p>
@@ -39,16 +42,24 @@ export default function Investigation({ id }) {
         <Panneau titre="Indicateur de risque">
           {a.prediction ? <Jauge valeur={a.prediction.score} niveau={a.niveau} /> : <div className="vide">Alerte de groupe (structure)</div>}
           <div className="centre"><Badge valeur={a.niveau} /></div>
-          <p className="aide">Score entre 0 et 1 servant à classer les transactions ; ce n'est pas une probabilité de fraude.</p>
+          <Lecture>l'aiguille va de 0 (opération normale) à 1 (très suspecte). Au-delà de 0,28 une alerte est créée,
+            au-delà de 0,995 le risque est élevé. Ce n'est pas un pourcentage de certitude.</Lecture>
         </Panneau>
         <Panneau titre="Motifs de signalement">
           {a.motifs_modele.length ? <BarresPourcentage elements={a.motifs_modele} /> : <Vide texte="—" />}
+          {a.motifs_modele.length > 0 && <Lecture>chaque ligne est une raison du signalement. La barre montre sa part dans la
+            décision du modèle : les raisons sont classées de la plus forte à la plus faible.</Lecture>}
           {a.structures_liees.length > 0 && <>
             <h4>Contexte : structures du graphe</h4>
             <BarresPourcentage elements={a.structures_liees} />
           </>}
         </Panneau>
-        <Actions alerte={a} surChangement={alerte.recharger} notifier={notifier} />
+        <div className="colonne">
+          <ReponseClient r={a.reponse_client} transaction={t} />
+          {enqueteur ? <Actions alerte={a} surChangement={alerte.recharger} notifier={notifier} /> : (
+            <Panneau titre="Décision"><p className="petit" style={{ margin: 0 }}>Seul un analyste peut prendre en charge, confirmer
+              ou classer cette alerte. Vous la consultez en lecture seule.</p></Panneau>)}
+        </div>
       </div>
 
       <div className="grille-3">
@@ -58,8 +69,8 @@ export default function Investigation({ id }) {
               <dt>ID transaction</dt><dd><a href={`#/transactions/${t.id}`}>{t.id}</a></dd>
               <dt>Date et heure</dt><dd>{date(t.date_heure)}</dd>
               <dt>Type d'opération</dt><dd><span className="badge bleu">{t.type}</span></dd>
-              <dt>Compte émetteur</dt><dd><a href={`#/graphe/${t.compte_emetteur}`}>{t.compte_emetteur}</a></dd>
-              <dt>Compte destinataire</dt><dd><a href={`#/graphe/${t.compte_destinataire}`}>{t.compte_destinataire}</a></dd>
+              <dt>Compte émetteur</dt><dd>{enqueteur ? <a href={`#/graphe/${t.compte_emetteur}`}>{t.compte_emetteur}</a> : t.compte_emetteur}</dd>
+              <dt>Compte destinataire</dt><dd>{enqueteur ? <a href={`#/graphe/${t.compte_destinataire}`}>{t.compte_destinataire}</a> : t.compte_destinataire}</dd>
               <dt>Montant</dt><dd className="montant-fort">{montant(t.montant)}</dd>
               <dt>Solde avant (émetteur)</dt><dd>{montant(t.solde_avant_emetteur)}</dd>
               <dt>Solde après (émetteur)</dt><dd>{montant(t.solde_apres_emetteur)}</dd>
@@ -108,23 +119,20 @@ export default function Investigation({ id }) {
                  actions={centre && <button onClick={() => setCentre(null)}>Recentrer</button>}>
           {graphe.donnees ? <GrapheReseau graphe={graphe.donnees} hauteur={340} surClicCompte={setCentre}
                                           surClicTransaction={surClicTransaction} /> : <Chargement />}
+          <Lecture>chaque rond est un compte, chaque flèche un envoi d'argent (du compte qui paie vers celui qui reçoit).
+            La couleur indique le risque : rouge élevé, orange modéré, vert faible.</Lecture>
         </Panneau>
         <div className="colonne">
           <Panneau titre="Historique des actions">
             <ul className="historique">
               {a.historique.map((h) => (
-                <li key={h.id}><small>{date(h.date)} · {h.utilisateur}</small>
+                <li key={h.id} className={h.action === "Réponse du client" ? "client" : ""}><small>{date(h.date)} · {h.utilisateur}</small>
                   <div><strong>{h.action}</strong>{h.nouveau_statut && <> → <Badge valeur={h.nouveau_statut} type="statut" /></>}</div>
                   {h.commentaire && <p>{h.commentaire}</p>}</li>
               ))}
             </ul>
           </Panneau>
-          {a.notifications.length > 0 && (
-            <Panneau titre="Notification du client (simulée)">
-              {a.notifications.map((n) => <div key={n.id} className="notification-client">
-                <small>{n.canal} à {n.destinataire} · {n.statut_envoi}</small><p>{n.message}</p></div>)}
-            </Panneau>
-          )}
+
           {a.partages.length > 0 && (
             <Panneau titre="Partages et accusés de réception">
               {a.partages.map((p) => <div key={p.id} className="partage-ligne">
@@ -137,6 +145,31 @@ export default function Investigation({ id }) {
       </div>
       {partage && <FenetrePartage alerte={a} surFermeture={() => setPartage(false)}
                                   surPartage={() => { setPartage(false); alerte.recharger(); }} notifier={notifier} />}
+    </div>
+  );
+}
+
+// Réponse du titulaire du compte (Espace client). Elle informe l'analyste sans décider à sa place.
+function ReponseClient({ r, transaction }) {
+  if (!transaction) return null;
+  if (!r) {
+    return (
+      <Panneau titre="Réponse du client">
+        <p className="petit" style={{ margin: 0 }}>Le titulaire du compte <strong>{transaction.compte_emetteur}</strong> n'a pas encore répondu
+          depuis son Espace client.</p>
+      </Panneau>
+    );
+  }
+  const conteste = r.reponse === "Contestée";
+  return (
+    <div className={`reponse-client ${r.reponse}`}>
+      <div className="pictogramme">{conteste ? "✕" : "✓"}</div>
+      <div>
+        <strong>{conteste ? "Le client conteste : « Ce n'est pas moi »" : "Le client confirme : « C'est bien moi »"}</strong>
+        <p>Compte {r.id_compte} · {date(r.date)}{r.commentaire ? ` · « ${r.commentaire} »` : ""}</p>
+        <p className="petit">{conteste ? "Forte présomption de fraude : à confirmer par l'analyste."
+                                       : "Attention : un fraudeur ayant pris le contrôle du compte pourrait aussi répondre « c'est moi ». La décision reste à l'analyste."}</p>
+      </div>
     </div>
   );
 }
@@ -195,6 +228,9 @@ function FenetrePartage({ alerte, surFermeture, surPartage, notifier }) {
       {!confirmation ? (
         <>
           <h4>Destinataires</h4>
+          {collegues.donnees && collegues.donnees.length === 0 && (
+            <p className="message info" style={{ marginTop: 0 }}>Aucun autre analyste actif. L'administrateur peut en créer un
+              (Administration → Utilisateurs, rôle Analyste).</p>)}
           <div className="choix-multiples">
             {(collegues.donnees || []).map((c) => (
               <label key={c.nom_utilisateur}><input type="checkbox" checked={choix.includes(c.nom_utilisateur)}

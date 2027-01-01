@@ -1,0 +1,15 @@
+# render.yaml – Déploiement sur Render (offre gratuite) : Render lit ce fichier dans le dépôt GitHub.
+# Voir DEPLOIEMENT.md pour les étapes.
+services:
+  - type: web
+    name: pfa-fraude
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/sante
+    autoDeploy: true
+    envVars:
+      - key: PFA_CLE_SECRETE          # signature des jetons de connexion : générée par Render
+        generateValue: true
+      - key: GEMINI_API_KEY           # à saisir dans le tableau de bord Render, JAMAIS dans GitHub
+        sync: false

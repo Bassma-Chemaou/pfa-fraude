@@ -1,5 +1,6 @@
 // Elements.jsx – Petits composants d'affichage réutilisés dans toutes les pages.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 
@@ -9,8 +10,39 @@ export function Badge({ valeur, type = "niveau" }) {
     ? { "Élevé": "rouge", "Modéré": "orange", "Faible": "vert" }[valeur]
     : { "Nouvelle": "bleu", "En cours d'analyse": "orange", "Confirmée": "rouge", "Rejetée": "vert",
         "Clôturée": "gris", "Envoyé": "gris", "Reçu": "bleu", "Pris en charge": "vert", "Suspecte": "orange",
-        "Normale": "vert", "Accepté": "vert", "Refusé": "rouge" }[valeur];
+        "Normale": "vert", "Accepté": "vert", "Refusé": "rouge", "Reconnue": "vert", "Contestée": "rouge",
+        "Administrateur": "bleu", "Analyste": "bleu", "Expert technique": "or", "Client": "violet" }[valeur];
   return <span className={`badge ${classe || ""}`}>{valeur}</span>;
+}
+
+// Guide de la page : un bouton rond « ? » dans le coin ; un clic ouvre le guide, un clic ailleurs le ferme.
+export function Guide({ guide }) {
+  const [ouvert, setOuvert] = useState(false);
+  const zone = useRef(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e) => { if (zone.current && !zone.current.contains(e.target)) setOuvert(false); };
+    const echap = (e) => e.key === "Escape" && setOuvert(false);
+    document.addEventListener("mousedown", fermer);
+    window.addEventListener("keydown", echap);
+    return () => { document.removeEventListener("mousedown", fermer); window.removeEventListener("keydown", echap); };
+  }, [ouvert]);
+  if (!guide) return null;
+  return (
+    <div className="guide-zone" ref={zone}>
+      <button className={`guide-bouton ${ouvert ? "actif" : ""}`} onClick={() => setOuvert(!ouvert)}
+              aria-expanded={ouvert} aria-label="Guide de cette page" title="Guide de cette page">?</button>
+      {ouvert && (
+        <aside className="guide-fenetre" role="dialog" aria-label={`Guide : ${guide.titre}`}>
+          <header><strong>Guide · {guide.titre}</strong><button className="fermer" onClick={() => setOuvert(false)} aria-label="Fermer">×</button></header>
+          <div><h5>À quoi sert cette page</h5><p>{guide.but}</p></div>
+          <div><h5>Comment la lire</h5><p>{guide.lire}</p></div>
+          <div><h5>Que faire</h5><p>{guide.faire}</p></div>
+          {guide.technique && <div className="guide-technique"><h5>Côté technique</h5><p>{guide.technique}</p></div>}
+        </aside>
+      )}
+    </div>
+  );
 }
 
 export function Carte({ titre, valeur, sousTitre, couleur, icone }) {
@@ -26,12 +58,12 @@ export function Carte({ titre, valeur, sousTitre, couleur, icone }) {
   );
 }
 
-export function Panneau({ titre, actions, children, className = "" }) {
+export function Panneau({ titre, sousTitre, actions, children, className = "" }) {
   return (
     <section className={`panneau ${className}`}>
       {(titre || actions) && (
         <header className="panneau-entete">
-          <h3>{titre}</h3>
+          <div><h3>{titre}</h3>{sousTitre && <small>{sousTitre}</small>}</div>
           <div className="panneau-actions">{actions}</div>
         </header>
       )}
@@ -54,12 +86,12 @@ export function Vide({ texte }) {
 
 // Jauge du score de risque (demi-cercle)
 export function Jauge({ valeur = 0, niveau }) {
-  const couleur = { "Élevé": "#dc2626", "Modéré": "#ea580c", "Faible": "#16a34a" }[niveau] || "#64748b";
+  const couleur = { "Élevé": "#D92D3A", "Modéré": "#E08A00", "Faible": "#12A150" }[niveau] || "#64748b";
   const angle = Math.PI * (1 - Math.min(Math.max(valeur, 0), 1));
   const x = 100 + 80 * Math.cos(angle), y = 100 - 80 * Math.sin(angle);
   return (
     <svg viewBox="0 0 200 120" className="jauge" role="img" aria-label={`Score ${valeur}`}>
-      <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#e5e7eb" strokeWidth="16" strokeLinecap="round" />
+      <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#EEF1F6" strokeWidth="16" strokeLinecap="round" />
       {valeur > 0.001 && (
         <path d={`M20 100 A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`} fill="none" stroke={couleur}
               strokeWidth="16" strokeLinecap="round" />
@@ -95,13 +127,15 @@ export function Fenetre({ titre, children, surFermeture, large }) {
     window.addEventListener("keydown", echap);
     return () => window.removeEventListener("keydown", echap);
   }, [surFermeture]);
-  return (
+  // Affichée directement dans <body> : toujours centrée sur l'écran, au-dessus de tout
+  return createPortal(
     <div className="voile" onMouseDown={(e) => e.target === e.currentTarget && surFermeture()}>
       <div className={`fenetre ${large ? "large" : ""}`} ref={ref} role="dialog" aria-label={titre}>
         <header><h3>{titre}</h3><button className="fermer" onClick={surFermeture} aria-label="Fermer">×</button></header>
         <div className="fenetre-corps">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -119,4 +153,20 @@ export function useDonnees(charger, dependances) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...dependances, version]);
   return { ...etat, recharger: () => setVersion((v) => v + 1) };
+}
+
+// Boutons « Comptes les plus actifs » : un clic choisit le compte (analyse temporelle, graphe)
+export function ComptesActifs({ comptes, actif, surChoix, texte }) {
+  if (!comptes?.length) return null;
+  return (
+    <div>
+      <span className="petit">{texte}</span>
+      <div className="puces" style={{ marginTop: 6 }}>
+        {comptes.map((c) => (
+          <button key={c.compte} type="button" className={`puce ${c.compte === actif ? "actif" : ""}`} onClick={() => surChoix(c.compte)}>
+            {c.compte} · {c.operations.toLocaleString("fr-FR")}</button>
+        ))}
+      </div>
+    </div>
+  );
 }

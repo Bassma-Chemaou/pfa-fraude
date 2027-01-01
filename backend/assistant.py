@@ -24,7 +24,7 @@ import time
 
 from backend import alertes as svc_alertes, statistiques as svc_stats, transactions as svc_tx
 from backend.base import maintenant
-from backend.config import ADMIN, LLM_CLE, LLM_MODELE, LLM_MODELES_SECOURS, LLM_URL
+from backend.config import EXPERT, LLM_CLE, LLM_MODELE, LLM_MODELES_SECOURS, LLM_URL
 from backend.temps_reel import etat_base
 from backend.utilisateurs import ErreurMetier
 
@@ -127,7 +127,7 @@ OUTILS = [
            {"granularite": {"type": "string", "enum": ["heure", "jour"]}, "compte": TXT,
             "date_debut": DATE, "date_fin": DATE}),
     _outil("evaluation_modele", "Comparaison des alertes avec les étiquettes de fraude du jeu de données "
-           "(réservé à l'administrateur)."),
+           "(réservé à l'Expert technique)."),
 ]
 
 
@@ -173,10 +173,13 @@ def executer_outil(conn, nom, arguments, utilisateur):
         r = svc_stats.analyse_temporelle(conn, a.get("granularite", "heure"), a.get("compte"),
                                          a.get("date_debut"), a.get("date_fin"))
         r["serie"] = r["serie"][-48:]
+        r.pop("comptes_actifs", None)      # liste pour les boutons de l'interface, inutile au LLM
+        if "operations_du_compte" in r:
+            r["operations_du_compte"] = r["operations_du_compte"][-30:]
         return r, ["analyse temporelle"]
     if nom == "evaluation_modele":
-        if utilisateur["role"] != ADMIN:
-            return {"erreur": "Accès refusé : cette information est réservée à l'administrateur."}, []
+        if utilisateur["role"] != EXPERT:
+            return {"erreur": "Accès refusé : cette information est réservée à l'Expert technique."}, []
         return svc_stats.evaluation(conn), ["évaluation du modèle"]
     return {"erreur": f"Outil inconnu : {nom}"}, []
 

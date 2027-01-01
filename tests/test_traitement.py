@@ -2,7 +2,7 @@
 Tests du traitement des transactions et de la simulation temps réel (sans le vrai modèle).
 
 Cahier des charges : scénario 2 (transaction analysée), scénario 5 (alerte générée),
-scénario 9 (notification simulée du client, message prudent), §8.5 (statut et historique).
+§8.5 (statut et historique). Version 2 : plus de SMS ni de courriel simulé au client.
 """
 import asyncio
 import json
@@ -71,14 +71,14 @@ def test_alerte_creee_au_statut_nouvelle_avec_historique(chemin_base):
     assert conn.execute("SELECT COUNT(*) FROM historique_alertes WHERE action = 'Création'").fetchone()[0] == 2
 
 
-def test_notification_client_seulement_au_niveau_eleve_et_message_prudent(chemin_base):
+def test_plus_aucune_notification_simulee_et_compte_client_indique(chemin_base):
     conn = connexion(chemin_base)
-    analyser_step(conn, FauxMoteur(), 400)
-    notifs = conn.execute("SELECT * FROM notifications").fetchall()
-    assert len(notifs) == 1                                     # seule la transaction 3 est « Élevé »
-    assert notifs[0]["destinataire"].endswith(".test")          # coordonnées fictives
-    assert "fraude" not in notifs[0]["message"].lower()         # n'affirme jamais une fraude
-    assert notifs[0]["statut_envoi"].startswith("Simulé")
+    _, alertes = analyser_step(conn, FauxMoteur(), 400)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "notifications" not in tables
+    assert conn.execute("SELECT COUNT(*) FROM historique_alertes WHERE action LIKE '%otification%'").fetchone()[0] == 0
+    # le titulaire du compte émetteur est indiqué : il pourra répondre depuis son Espace client
+    assert {a["compte_client"] for a in alertes} == {"C2", "C3"}
 
 
 def test_une_heure_n_est_jamais_analysee_deux_fois(chemin_base):
@@ -123,6 +123,9 @@ class FauxDiffuseur:
     async def diffuser(self, message):
         self.messages.append(message)
 
+    async def envoyer_a(self, utilisateurs, message):
+        self.messages.append({**message, "a": list(utilisateurs)})
+
 
 def test_simulation_diffuse_les_alertes_puis_s_arrete(chemin_base):
     conn = connexion(chemin_base)
@@ -139,6 +142,9 @@ def test_simulation_diffuse_les_alertes_puis_s_arrete(chemin_base):
     types = [m["type"] for m in d.messages]
     assert types.count("step") == 2 and types[-1] == "fin_simulation"
     assert sum(1 for m in d.messages if m["type"] == "alerte") == 3   # 2 (heure 400) + 1 (heure 401)
+    # chaque client concerné est prévenu dans son espace, et lui seul
+    a_verifier = [m for m in d.messages if m["type"] == "operation_a_verifier"]
+    assert sorted(m["a"][0] for m in a_verifier) == ["C2", "C3", "C5"]
 
 
 def test_une_heure_avec_beaucoup_de_transactions(chemin_base):

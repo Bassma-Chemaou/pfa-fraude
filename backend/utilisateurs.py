@@ -5,7 +5,7 @@ Cahier des charges §5.1 : l'administrateur gère les comptes utilisateurs, attr
 les rôles, configure les paramètres et consulte le journal d'activité.
 """
 from backend.base import journaliser, maintenant
-from backend.config import ROLES
+from backend.config import ADMIN, CLIENT, EXPERT, ROLES
 from backend.securite import hacher_mot_de_passe, verifier_mot_de_passe
 
 
@@ -23,6 +23,9 @@ def creer_utilisateur(conn, nom_utilisateur, nom_complet, mot_de_passe, role, pa
         raise ErreurMetier(f"Rôle inconnu : {role}. Rôles possibles : {', '.join(ROLES)}")
     if len(mot_de_passe) < 8:
         raise ErreurMetier("Le mot de passe doit contenir au moins 8 caractères.")
+    if role == CLIENT and conn.execute("SELECT 1 FROM comptes WHERE id_compte = ?", (nom_utilisateur,)).fetchone() is None:
+        raise ErreurMetier("Pour un client, le nom d'utilisateur doit être un identifiant de compte existant "
+                           "(ex. C1231006815).")
     if conn.execute("SELECT 1 FROM utilisateurs WHERE nom_utilisateur = ?", (nom_utilisateur,)).fetchone():
         raise ErreurMetier(f"L'utilisateur « {nom_utilisateur} » existe déjà.")
     cur = conn.execute(
@@ -86,12 +89,21 @@ def modifier_parametre(conn, cle, valeur, par):
             raise ErreurMetier(f"« {cle} » doit être un nombre.")
         if cle.startswith("seuil") and not 0 <= nombre <= 1:
             raise ErreurMetier("Un seuil doit être compris entre 0 et 1.")
-    if cle == "niveau_notification_client" and valeur not in ("Modéré", "Élevé"):
-        raise ErreurMetier("Niveau de notification possible : Modéré ou Élevé.")
     conn.execute("UPDATE parametres SET valeur = ? WHERE cle = ?", (str(valeur), cle))
     conn.commit()
     journaliser(conn, par, "Modification de paramètre", {"cle": cle, "valeur": valeur})
     return lire_parametres(conn)
+
+
+# Qui peut modifier quel paramètre : les seuils du modèle relèvent de l'Expert technique,
+# la vitesse de la simulation de l'Administrateur.
+PROPRIETAIRE_PARAMETRE = {"seuil_alerte": EXPERT, "seuil_eleve": EXPERT, "vitesse_simulation": ADMIN}
+
+
+def verifier_droit_parametre(cle, role):
+    proprietaire = PROPRIETAIRE_PARAMETRE.get(cle)
+    if proprietaire and proprietaire != role:
+        raise ErreurMetier(f"Le paramètre « {cle} » est modifiable uniquement par le profil {proprietaire}.")
 
 
 def lire_journal(conn, limite=100):

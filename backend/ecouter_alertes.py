@@ -33,8 +33,6 @@ def main(nom="analyste", mot_de_passe="Analyste2026!"):
                 print(f"   ⚠ Alerte {a['id']} | niveau {a['niveau']} | {a['type']} | {a['montant']:,.2f} DH | "
                       f"{' → '.join(a['comptes'][:3])}")
                 print(f"      motif principal : {a['motif_principal']}")
-                if a.get("client_notifie"):
-                    print(f"      client notifié : {a['client_notifie']}")
             elif m["type"] == "partage":
                 p = m["partage"]
                 print(f"   📨 {p['expediteur']} vous a partagé l'alerte {p['id_alerte']} ({p['type_fraude']}) : "

@@ -2,15 +2,16 @@
 import { useCallback, useState } from "react";
 import { api, date, montant, nb } from "../api";
 import { aller } from "../App";
-import { Badge, Chargement, Erreur, Panneau, useDonnees, Vide } from "../composants/Elements";
+import { Badge, Chargement, ComptesActifs, Erreur, Panneau, useDonnees, Vide } from "../composants/Elements";
 import GrapheReseau from "../composants/GrapheReseau";
+import { Lecture } from "../composants/Graphiques";
 
 export default function Graphe({ compte }) {
   const [saisie, setSaisie] = useState(compte);
-  const [profondeur, setProfondeur] = useState(1);
-  const graphe = useDonnees(() => (compte ? api(`/api/graphe/${compte}?profondeur=${profondeur}`) : Promise.resolve(null)),
-                            [compte, profondeur]);
+  // Réseau des partenaires directs du compte (qui lui envoie, à qui il envoie) : lisible d'un coup d'œil
+  const graphe = useDonnees(() => (compte ? api(`/api/graphe/${compte}`) : Promise.resolve(null)), [compte]);
   const profil = useDonnees(() => (compte ? api(`/api/comptes/${compte}`) : Promise.resolve(null)), [compte]);
+  const actifs = useDonnees(() => api("/api/comptes-actifs"), []);
   const surClicCompte = useCallback((c) => { setSaisie(c); aller(`graphe/${c}`); }, []);
   const surClicTransaction = useCallback((id) => aller(`transactions/${id}`), []);
 
@@ -19,20 +20,23 @@ export default function Graphe({ compte }) {
       <div className="titre-page"><h1>Graphe transactionnel</h1></div>
       <Panneau>
         <form className="filtres" onSubmit={(e) => { e.preventDefault(); aller(`graphe/${saisie.trim()}`); }}>
-          <label>Compte<input value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder="ex. C1079679103" /></label>
-          <label>Profondeur<select value={profondeur} onChange={(e) => setProfondeur(+e.target.value)}>
-            <option value={1}>1 – partenaires directs</option><option value={2}>2 – partenaires des partenaires</option></select></label>
+          <label>Compte<input value={saisie} onChange={(e) => setSaisie(e.target.value)} /></label>
           <button className="principal">Afficher</button>
         </form>
+        <ComptesActifs comptes={actifs.donnees} actif={compte} surChoix={(c) => { setSaisie(c); aller(`graphe/${c}`); }}
+                       texte="Comptes les plus actifs (un clic pour voir leur réseau) :" />
       </Panneau>
       {!compte ? <Vide texte="Saisir un identifiant de compte (ou cliquer sur un compte depuis une alerte)." /> : (
         <div className="grille-graphe">
           <Panneau titre={`Réseau autour de ${compte}`}>
             <Erreur message={graphe.erreur} />
-            {graphe.donnees ? <GrapheReseau graphe={graphe.donnees} hauteur={560} surClicCompte={surClicCompte}
+            {graphe.donnees ? <GrapheReseau graphe={graphe.donnees} hauteur={520} surClicCompte={surClicCompte}
                                             surClicTransaction={surClicTransaction} /> : !graphe.erreur && <Chargement />}
+            <Lecture>chaque rond est un compte et chaque flèche un envoi d'argent, du compte qui paie vers celui qui reçoit
+              (le montant est écrit sur la flèche). Le compte étudié a un contour épais. Rouge = risque élevé, orange = modéré,
+              vert = faible. Cliquez sur un rond pour vous déplacer, sur une flèche pour voir l'opération.</Lecture>
           </Panneau>
-          <Panneau titre="Compte sélectionné">
+          <Panneau titre="Résumé du compte">
             {profil.donnees ? <ProfilCompte p={profil.donnees} /> : !profil.erreur && <Chargement />}
           </Panneau>
         </div>
@@ -41,28 +45,44 @@ export default function Graphe({ compte }) {
   );
 }
 
+// Résumé du compte : l'essentiel en une phrase et trois chiffres, puis ses alertes et ses dernières opérations.
 function ProfilCompte({ p }) {
+  const id = p.compte.id_compte;
+  const niveaux = p.alertes.map((a) => a.niveau);
+  const risque = niveaux.includes("Élevé") ? "Élevé" : niveaux.includes("Modéré") ? "Modéré" : null;
+  const partenaires = p.envois.partenaires + p.receptions.partenaires;
+  const phrase = (n, verbe) => (n === 0 ? `n'a ${verbe} aucune opération` : `a ${verbe} ${nb(n)} opération${n > 1 ? "s" : ""}`);
   return (
-    <div>
-      <h4>{p.compte.id_compte}</h4>
-      <div className="profil">
-        <div><span>Envois</span><strong>{nb(p.envois.nombre)}</strong></div>
-        <div><span>Montant envoyé</span><strong>{montant(p.envois.montant_total)}</strong></div>
-        <div><span>Réceptions</span><strong>{nb(p.receptions.nombre)}</strong></div>
-        <div><span>Montant reçu</span><strong>{montant(p.receptions.montant_total)}</strong></div>
-        <div><span>Partenaires</span><strong>{nb(p.envois.partenaires + p.receptions.partenaires)}</strong></div>
+    <div className="resume-compte">
+      <div className="resume-entete">
+        <span className="num">{id}</span>
+        {risque ? <Badge valeur={risque} /> : <span className="badge vert">Aucune alerte</span>}
+      </div>
+      <p className="resume-phrase">
+        Ce compte {phrase(p.envois.nombre, "envoyé")}{p.envois.nombre ? ` (${montant(p.envois.montant_total)})` : ""} et{" "}
+        {phrase(p.receptions.nombre, "reçu")}{p.receptions.nombre ? ` (${montant(p.receptions.montant_total)})` : ""},
+        avec {nb(partenaires)} autre{partenaires > 1 ? "s" : ""} compte{partenaires > 1 ? "s" : ""}.
+      </p>
+      <div className="chiffres-compte">
+        <div><span>Envoyé</span><strong>{montant(p.envois.montant_total)}</strong></div>
+        <div><span>Reçu</span><strong>{montant(p.receptions.montant_total)}</strong></div>
         <div><span>Alertes</span><strong>{nb(p.alertes.length)}</strong></div>
       </div>
-      {p.alertes.length > 0 && <><h4>Alertes liées</h4>
-        <ul className="liste-simple">{p.alertes.slice(0, 8).map((a) => (
-          <li key={a.id}><a href={`#/alertes/${a.id}`}>Alerte #{a.id}</a> <Badge valeur={a.niveau} /> <Badge valeur={a.statut} type="statut" /></li>
-        ))}</ul></>}
-      <h4>Dernières transactions</h4>
-      <ul className="chrono">{p.dernieres_transactions.slice(0, 10).map((t) => (
+      {p.alertes.length > 0 && <>
+        <h4>Alertes sur ce compte</h4>
+        <ul className="lignes-compte">{p.alertes.slice(0, 4).map((a) => (
+          <li key={a.id} onClick={() => aller(`alertes/${a.id}`)}>
+            <span>Alerte #{a.id}</span><Badge valeur={a.niveau} /><span className="petit">{a.statut}</span>
+          </li>))}</ul>
+      </>}
+      <h4>Dernières opérations</h4>
+      <ul className="lignes-compte">{p.dernieres_transactions.slice(0, 5).map((t) => (
         <li key={t.id} onClick={() => aller(`transactions/${t.id}`)}>
-          <span>{date(t.date_heure)}</span><span className="chrono-type">{t.type}</span><strong>{montant(t.montant)}</strong>
-          {t.niveau && t.niveau !== "Faible" && <Badge valeur={t.niveau} />}
+          <span className="petit">{date(t.date_heure)}</span>
+          <span>{t.compte_emetteur === id ? "Envoi" : "Réception"} · {t.type}</span>
+          <strong className="num">{montant(t.montant)}</strong>
         </li>))}</ul>
+      <button style={{ marginTop: 12, width: "100%" }} onClick={() => aller(`temps/${id}`)}>Voir l'évolution de son solde →</button>
     </div>
   );
 }

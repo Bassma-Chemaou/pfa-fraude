@@ -1,0 +1,10 @@
+# Dépendances du serveur EN LIGNE (pas de XGBoost : le moteur relit des scores précalculés)
+fastapi
+uvicorn[standard]
+python-multipart
+PyJWT
+python-dotenv
+httpx
+pandas
+numpy
+scipy

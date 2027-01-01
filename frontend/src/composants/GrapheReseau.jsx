@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import cytoscape from "cytoscape";
 import { montant } from "../api";
 
-const COULEURS = { "Élevé": "#dc2626", "Modéré": "#ea580c", "Faible": "#16a34a" };
+const COULEURS = { "Élevé": "#D92D3A", "Modéré": "#E08A00", "Faible": "#12A150" };
 
 export default function GrapheReseau({ graphe, surClicCompte, surClicTransaction, hauteur = 460 }) {
   const conteneur = useRef();
@@ -46,7 +46,6 @@ export default function GrapheReseau({ graphe, surClicCompte, surClicTransaction
         <span><i style={{ background: COULEURS["Faible"] }} />Risque faible</span>
         <span><i style={{ background: COULEURS["Modéré"] }} />Risque modéré</span>
         <span><i style={{ background: COULEURS["Élevé"] }} />Risque élevé</span>
-        <span>Compte central : contour épais · cliquer un compte pour l'explorer, une flèche pour la transaction</span>
       </div>
     </div>
   );

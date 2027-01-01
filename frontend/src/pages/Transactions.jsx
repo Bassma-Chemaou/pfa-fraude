@@ -1,9 +1,9 @@
 // Transactions.jsx – Recherche, filtres, tri et détail des transactions (cahier des charges §5.2).
 import { useState } from "react";
 import { api, date, montant, score, NIVEAUX, TYPES } from "../api";
-import { aller } from "../App";
+import { aller, useApp } from "../App";
 import { Badge, Chargement, Erreur, Fenetre, Pagination, Panneau, useDonnees, Vide } from "../composants/Elements";
-import { BarresPourcentage } from "../composants/Graphiques";
+import { BarresPourcentage, Lecture } from "../composants/Graphiques";
 
 const FILTRES_VIDES = { compte: "", type: "", niveau: "", suspectes: false, montant_min: "", montant_max: "",
                         date_debut: "", date_fin: "", tri: "date", ordre: "desc" };
@@ -64,6 +64,7 @@ export default function Transactions({ idOuvert }) {
 }
 
 export function DetailTransaction({ id, surFermeture }) {
+  const { enqueteur } = useApp();   // le graphe n'est ouvert qu'aux analystes
   const d = useDonnees(() => api(`/api/transactions/${id}`), [id]);
   const t = d.donnees;
   return (
@@ -75,15 +76,16 @@ export function DetailTransaction({ id, surFermeture }) {
             <dl className="details">
               <dt>Date et heure</dt><dd>{date(t.date_heure)}</dd>
               <dt>Type</dt><dd>{t.type}</dd>
-              <dt>Émetteur</dt><dd><a href={`#/graphe/${t.compte_emetteur}`}>{t.compte_emetteur}</a></dd>
-              <dt>Destinataire</dt><dd><a href={`#/graphe/${t.compte_destinataire}`}>{t.compte_destinataire}</a></dd>
+              <dt>Émetteur</dt><dd>{enqueteur ? <a href={`#/graphe/${t.compte_emetteur}`}>{t.compte_emetteur}</a> : t.compte_emetteur}</dd>
+              <dt>Destinataire</dt><dd>{enqueteur ? <a href={`#/graphe/${t.compte_destinataire}`}>{t.compte_destinataire}</a> : t.compte_destinataire}</dd>
               <dt>Montant</dt><dd className="montant-fort">{montant(t.montant)}</dd>
               <dt>Solde émetteur</dt><dd>{montant(t.solde_avant_emetteur)} → {montant(t.solde_apres_emetteur)}</dd>
               <dt>Solde destinataire</dt><dd>{montant(t.solde_avant_dest)} → {montant(t.solde_apres_dest)}</dd>
               <dt>Résultat du modèle</dt><dd><Badge valeur={t.niveau} /> {score(t.score)} · {t.version_modele}</dd>
               <dt>Alertes</dt><dd>{t.alertes.length ? t.alertes.map((a) => <a key={a.id} href={`#/alertes/${a.id}`}>Alerte #{a.id} ({a.statut}) </a>) : "aucune"}</dd>
             </dl>
-            {t.motifs.length > 0 && <><h4>Motifs de signalement</h4><BarresPourcentage elements={t.motifs} /></>}
+            {t.motifs.length > 0 && <><h4>Motifs de signalement</h4><BarresPourcentage elements={t.motifs} />
+              <Lecture>chaque ligne est une raison du signalement ; la barre donne son poids dans la décision du modèle.</Lecture></>}
             {t.structures.length > 0 && <><h4>Structures du graphe</h4>
               <ul>{t.structures.map((s) => <li key={s.id}>{s.type} : {s.description}</li>)}</ul></>}
           </div>

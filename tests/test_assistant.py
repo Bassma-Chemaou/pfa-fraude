@@ -13,6 +13,7 @@ from tests.test_alertes_transactions import conn, id_alerte  # noqa: F401  (réu
 
 ANALYSTE = {"nom_utilisateur": "ana", "nom_complet": "Ana", "role": "Analyste"}
 ADMIN = {"nom_utilisateur": "admin", "nom_complet": "Admin", "role": "Administrateur"}
+EXPERT = {"nom_utilisateur": "expert", "nom_complet": "Expert", "role": "Expert technique"}
 
 
 class FauxLLM:
@@ -59,9 +60,10 @@ def test_information_manquante(conn):
 
 
 def test_droits_respectes(conn):
-    refus, _ = executer_outil(conn, "evaluation_modele", {}, ANALYSTE)
-    assert "Accès refusé" in refus["erreur"]
-    ok, _ = executer_outil(conn, "evaluation_modele", {}, ADMIN)
+    for profil in (ANALYSTE, ADMIN):            # version 2 : l'évaluation relève de l'Expert technique
+        refus, _ = executer_outil(conn, "evaluation_modele", {}, profil)
+        assert "Accès refusé" in refus["erreur"]
+    ok, _ = executer_outil(conn, "evaluation_modele", {}, EXPERT)
     assert "fraudes_reelles" in ok
 
 

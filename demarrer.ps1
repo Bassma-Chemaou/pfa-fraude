@@ -37,7 +37,14 @@ if (-not (Test-Path "$projet\data\plateforme.db")) {
     if ($LASTEXITCODE -ne 0) { Erreur "le chargement de la base a échoué." }
 }
 
-if (-not (Test-Path "$projet\frontend\node_modules")) {
+# Version 2 : met la base à jour (rôles Expert technique et Client, réponses des clients).
+# Sans risque : le script ne refait que ce qui manque, et ne supprime aucune donnée.
+Etape "Mise à jour de la base (version 2)"
+& $python -m backend.migrer_v2
+if ($LASTEXITCODE -ne 0) { Erreur "la mise à jour de la base a échoué." }
+
+# node_modules absent, ou nouvelles dépendances de la version 2 (polices) pas encore installées
+if (-not (Test-Path "$projet\frontend\node_modules\@fontsource\manrope")) {
     Etape "Installation des dépendances de l'interface (une seule fois)"
     Push-Location "$projet\frontend"; npm install; $code = $LASTEXITCODE; Pop-Location
     if ($code -ne 0) { Erreur "npm install a échoué." }

@@ -13,6 +13,7 @@ et reprendre la simulation à tout moment.
 import asyncio
 
 from backend.base import connexion, journaliser
+from backend.config import CLIENT
 from backend.traitement import analyser_step
 
 
@@ -21,12 +22,15 @@ class Diffuseur:
 
     def __init__(self):
         self.connexions = {}          # ws -> nom d'utilisateur
+        self.roles = {}               # ws -> rôle (les clients ne reçoivent pas le flux des employés)
 
-    def ajouter(self, ws, utilisateur=None):
+    def ajouter(self, ws, utilisateur=None, role=None):
         self.connexions[ws] = utilisateur
+        self.roles[ws] = role
 
     def retirer(self, ws):
         self.connexions.pop(ws, None)
+        self.roles.pop(ws, None)
 
     async def _envoyer(self, ws, message):
         try:
@@ -35,9 +39,10 @@ class Diffuseur:
             self.retirer(ws)
 
     async def diffuser(self, message):
-        """À tous les utilisateurs connectés (nouvelles alertes)."""
+        """À tous les EMPLOYÉS connectés (nouvelles alertes, réponses des clients)."""
         for ws in list(self.connexions):
-            await self._envoyer(ws, message)
+            if self.roles.get(ws) != CLIENT:
+                await self._envoyer(ws, message)
 
     async def envoyer_a(self, utilisateurs, message):
         """Seulement à certains utilisateurs (partage d'une alerte)."""
@@ -47,14 +52,18 @@ class Diffuseur:
 
 
 def etat_base(conn):
-    prochain = conn.execute("SELECT MIN(step) FROM transactions WHERE traitee = 0").fetchone()[0]
-    dernier = conn.execute("SELECT MAX(step) FROM transactions").fetchone()[0]
-    restantes = conn.execute("SELECT COUNT(*) FROM transactions WHERE traitee = 0").fetchone()[0]
-    date = None
-    if prochain is not None:
-        date = conn.execute("SELECT date_heure FROM transactions WHERE step = ? LIMIT 1", (prochain,)).fetchone()[0]
-    return {"prochain_step": prochain, "dernier_step": dernier, "date_heure_simulee": date,
-            "transactions_restantes": restantes}
+    """Où en est la simulation : heures rejouées, heures restantes, transactions et alertes."""
+    un = lambda sql, *v: conn.execute(sql, v).fetchone()[0]
+    prochain = un("SELECT MIN(step) FROM transactions WHERE traitee = 0")
+    premier, dernier = un("SELECT MIN(step) FROM transactions"), un("SELECT MAX(step) FROM transactions")
+    date_de = lambda step: un("SELECT date_heure FROM transactions WHERE step = ? LIMIT 1", step) if step is not None else None
+    vitesse = conn.execute("SELECT valeur FROM parametres WHERE cle = 'vitesse_simulation'").fetchone()
+    return {"prochain_step": prochain, "premier_step": premier, "dernier_step": dernier,
+            "date_heure_simulee": date_de(prochain), "date_debut": date_de(premier), "date_fin": date_de(dernier),
+            "transactions_restantes": un("SELECT COUNT(*) FROM transactions WHERE traitee = 0"),
+            "transactions_total": un("SELECT COUNT(*) FROM transactions"),
+            "alertes": un("SELECT COUNT(*) FROM alertes"),
+            "vitesse": float(vitesse[0]) if vitesse else None}
 
 
 class Simulation:
@@ -116,6 +125,10 @@ class Simulation:
                                            "nb_alertes": len(resultat["alertes"])})
             for alerte in resultat["alertes"]:
                 await self.diffuseur.diffuser({"type": "alerte", "alerte": alerte})
+                if alerte.get("compte_client"):      # le titulaire du compte, s'il est connecté à son espace
+                    await self.diffuseur.envoyer_a([alerte["compte_client"]], {
+                        "type": "operation_a_verifier", "id_alerte": alerte["id"], "montant": alerte["montant"],
+                        "type_operation": alerte["type"], "date_heure": alerte["date_heure"]})
             conn = connexion()
             vitesse = float(conn.execute("SELECT valeur FROM parametres WHERE cle = 'vitesse_simulation'").fetchone()[0])
             conn.close()
