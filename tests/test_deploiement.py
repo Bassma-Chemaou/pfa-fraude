@@ -38,9 +38,11 @@ def base_complete(tmp_path, monkeypatch):
     monkeypatch.setattr("backend.exporter_demo.SORTIE", tmp_path / "demo.db")
     conn = connexion(chemin)
     creer_tables(conn)
+    # comme dans la vraie base : les transactions viennent d'un import (id_import renseigné)
+    conn.execute("INSERT INTO imports (id, utilisateur, nom_fichier, nb_lignes, statut, date) VALUES (1, 'système', 'paysim.csv', 6, 'Accepté', 'x')")
     for i, step in enumerate([377, 377, 378, 379, 380, 500], start=1):
         conn.execute("INSERT INTO transactions (id, step, date_heure, type, montant, compte_emetteur, compte_destinataire, "
-                     "fraude_reelle, traitee) VALUES (?, ?, '2026-01-16T16:00', 'TRANSFER', 1000, ?, 'D', ?, 1)",
+                     "fraude_reelle, traitee, id_import) VALUES (?, ?, '2026-01-16T16:00', 'TRANSFER', 1000, ?, 'D', ?, 1, 1)",
                      (i, step, f"C{i}", int(i in (2, 4))))
         conn.execute("INSERT INTO comptes VALUES (?, ?, NULL, NULL)", (f"C{i}", f"Client C{i}"))
     conn.execute("INSERT INTO comptes VALUES ('D', 'Client D', NULL, NULL)")

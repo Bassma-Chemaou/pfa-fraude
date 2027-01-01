@@ -52,9 +52,14 @@ def main():
     dernier = premier + a.heures - 1
     fenetre = ("WHERE step BETWEEN ? AND ?", (premier, dernier))
 
-    # 1. Données de la fenêtre
+    # 1. Données de la fenêtre. Les transactions pointent vers le registre des imports de la base
+    # complète (id_import), qui n'est pas copié : on désactive le contrôle le temps de la copie,
+    # puis on efface ce lien (la base de démo n'a pas d'import).
+    cible.execute("PRAGMA foreign_keys = OFF")
     n_tx = copier(source, cible, "transactions", *fenetre)
     cible.execute("UPDATE transactions SET traitee = 0, id_import = NULL")
+    cible.commit()
+    cible.execute("PRAGMA foreign_keys = ON")
     comptes = {c for r in cible.execute("SELECT compte_emetteur, compte_destinataire FROM transactions") for c in r}
     lignes = [tuple(r) for r in source.execute("SELECT * FROM comptes") if r["id_compte"] in comptes]
     cible.executemany("INSERT OR REPLACE INTO comptes VALUES (?, ?, ?, ?)", lignes)
