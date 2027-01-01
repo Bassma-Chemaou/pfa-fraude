@@ -1,5 +1,22 @@
 # Mettre la plateforme en ligne (gratuit)
 
+## Méthode utilisée : tunnel Cloudflare depuis le PC (sans compte, sans carte)
+
+Render et Railway demandent une carte bancaire (ou ont suspendu leurs offres gratuites). La plateforme
+est donc mise en ligne **depuis le PC** grâce à un tunnel Cloudflare : c'est la version complète (toute la
+période de test, vrai modèle XGBoost) qui devient accessible par une adresse publique en https.
+
+1. Une seule fois : `winget install --id Cloudflare.cloudflared`, puis fermer et rouvrir le terminal.
+2. À chaque démonstration : `powershell -ExecutionPolicy Bypass -File .\en_ligne.ps1`
+   Le script prépare le site, lance le serveur, ouvre le tunnel, affiche l'adresse
+   `https://....trycloudflare.com`, la copie et l'ouvre dans le navigateur.
+3. Le PC doit rester allumé ; l'adresse change à chaque lancement. Ne partager le lien qu'avec le jury.
+
+Les sections suivantes décrivent l'autre méthode, préparée mais non utilisée faute d'offre gratuite
+sans carte : un hébergement cloud (Render) avec une base de démonstration précalculée.
+
+---
+
 La plateforme est mise en ligne sur **Render**, en **un seul service** : la même adresse sert l'API
 FastAPI, le temps réel (WebSocket) et le site React. Il n'y a rien d'autre à configurer (pas de CORS,
 pas de second site). Render se met à jour tout seul à chaque `git push`.
